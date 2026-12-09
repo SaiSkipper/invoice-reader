@@ -1,0 +1,7 @@
+streamlit>=1.50
+pandas>=2.2
+pypdf>=6.4
+pypdfium2>=4.30
+pytesseract>=0.3.13
+Pillow>=11.0
+openpyxl>=3.1.5
