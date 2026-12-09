@@ -15,6 +15,8 @@ Built for small shops and accounting offices that still type paper invoices into
 
 ## Try it
 
+**[Open the live app](https://invoice-reader-cewxyizopdaunqdfjro7hz.streamlit.app)**
+
 Open the page and press **Try the samples** to see it work on four made-up invoices, two PDFs and two photos.
 
 Run it on your own computer:
