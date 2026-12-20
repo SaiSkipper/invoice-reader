@@ -20,6 +20,33 @@ def _fold(text: str) -> str:
     return text.translate(_FOLD)
 
 
+# OCR on Arabic often gets one letter of a label wrong: القرعي for الفرعي, رهم for رقم.
+# A word that is one swapped letter away from a label word becomes that label word. Only
+# swaps, never added or dropped letters, so the line keeps its length, and only for words of
+# five letters or more, where one slip cannot turn one real word into another.
+_LABEL_WORDS = (
+    "الفرعي", "الاجمالي", "اجمالي", "المجموع", "الضريبه", "ضريبه", "المبيعات",
+    "الفاتوره", "فاتوره", "الايصال", "ايصال", "التاريخ", "تاريخ", "المطلوب", "الصافي",
+)
+_ARABIC_WORD = re.compile(r"[\u0621-\u064A]{5,}")
+_NUMBER_WORD_SLIP = re.compile(r"(?<![\u0621-\u064A])ر[\u0621-\u064A]م(?=\s*(?:الفاتوره|الايصال|الوصل))")
+
+
+def _one_swap(word: str, label: str) -> bool:
+    return len(word) == len(label) and sum(a != b for a, b in zip(word, label, strict=True)) == 1
+
+
+def _repair(line: str) -> str:
+    """Undo one-letter OCR slips in Arabic label words. ``line`` is already folded."""
+    def fix(match: re.Match) -> str:
+        word = match.group(0)
+        if word in _LABEL_WORDS:
+            return word
+        return next((label for label in _LABEL_WORDS if _one_swap(word, label)), word)
+
+    return _NUMBER_WORD_SLIP.sub("رقم", _ARABIC_WORD.sub(fix, line))
+
+
 def _words(*words: str) -> re.Pattern:
     parts = []
     for word in sorted(words, key=len, reverse=True):
@@ -44,6 +71,9 @@ _STRONG_TOTAL = _words(
 )
 _INCLUSIVE = _words("incl", "including", "inclusive", "شامل", "مع الضريبه")
 _TAX = _words("vat", "sales tax", "tax", "gst", "ضريبه المبيعات", "الضريبه", "ضريبه", "ض.م")
+# "المبيعات" (sales) alone, when OCR has lost the word ضريبة in front of it. Only used when
+# the line has no total word, so "اجمالي المبيعات" (total sales) stays a total.
+_WEAK_TAX = _words("المبيعات")
 _NOT_MONEY = _words("qty", "quantity", "items", "item count", "عدد", "الكميه", "عدد الاصناف")
 
 _ARABIC_NUMBER_LABEL = r"رقم\s*الفاتوره|فاتوره\s*رقم|رقم\s*الايصال|ايصال\s*رقم|رقم\s*الوصل"
@@ -114,7 +144,7 @@ def extract(text: str) -> Invoice:
     """Read one invoice's text and return what could be found, with any doubts."""
     lines = [line.strip() for line in normalize(text).splitlines()]
     lines = [line for line in lines if line]
-    folded = [_fold(line) for line in lines]
+    folded = [_repair(_fold(line)) for line in lines]
 
     invoice = Invoice(
         vendor=_vendor(lines, folded),
@@ -137,7 +167,7 @@ def _kind(line: str) -> str | None:
         return "total" if _INCLUSIVE.search(line) else "tax"
     if has_total:
         return "total"
-    if has_tax:
+    if has_tax or _WEAK_TAX.search(line):
         return "tax"
     return None
 

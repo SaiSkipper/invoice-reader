@@ -151,3 +151,39 @@ def test_arabic_pdf_text_with_values_before_labels():
     assert invoice.tax == Decimal("1.320")
     assert invoice.total == Decimal("9.570")
     assert invoice.issues == []
+
+
+# What Tesseract really read from samples/arabic-invoice-photo.jpg: one-letter slips in the labels
+# (رهم for رقم, القرعي for الفرعي) and the word ضريبة lost from the tax line.
+ARABIC_PHOTO_OCR = """
+شركة الواحة للتوريدات
+فاتورة نموذجية. شركة غير AUBIN
+فاتورة ضر يبية
+رهم الفاتورة: 7781
+التاريخ: 05/01/2026
+waa] الكمية السعر المبلق
+قهوة 2 3.500 7.000
+سكر 1 1.250 1.250
+المجموع القرعي 8.250 hs
+ay po المبيعات 7616 1.320 hs
+:
+الإجمالي 9.570 i.
+"""
+
+
+def test_arabic_photo_with_ocr_slips_in_the_labels():
+    invoice = extract(ARABIC_PHOTO_OCR)
+    assert invoice.vendor == "شركة الواحة للتوريدات"
+    assert invoice.number == "7781"
+    assert invoice.date == datetime.date(2026, 1, 5)
+    assert invoice.subtotal == Decimal("8.250")
+    assert invoice.tax == Decimal("1.320")
+    assert invoice.total == Decimal("9.570")
+    assert invoice.issues == []
+
+
+def test_slip_tolerance_does_not_change_real_words():
+    # المجموعة (a group, one letter longer) is not المجموع, and a sales total is not a tax.
+    invoice = extract("مجموعة الريان\nالمجموعة 5\nاجمالي المبيعات 120.000\nالتاريخ: 01/02/2026")
+    assert invoice.total == Decimal("120.000")
+    assert invoice.tax is None
