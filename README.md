@@ -1,13 +1,19 @@
 # Invoice Reader
 
+[![tests](https://github.com/SaiSkipper/invoice-reader/actions/workflows/tests.yml/badge.svg)](https://github.com/SaiSkipper/invoice-reader/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
 Upload invoices or receipts, as PDFs or phone photos, in **Arabic or English**, and download one Excel sheet with the vendor, invoice number, date, subtotal, tax, total and currency of each one.
 
 Built for small shops and accounting offices that still type paper invoices into Excel by hand.
 
+![Invoice Reader after reading its four sample invoices: two PDFs and two photos, in Arabic and English](docs/screenshot.png)
+
 ## What it does
 
 - **Reads PDFs directly.** Invoices made by accounting software carry their text, so no guessing is needed.
-- **Reads photos and scans with OCR** (Tesseract, Arabic + English).
+- **Reads photos and scans with OCR** (Tesseract, Arabic + English), and copes with the usual one-letter OCR slips in Arabic labels (القرعي read for الفرعي).
 - **Understands both languages.** It knows labels like "Total", "VAT", "الإجمالي" and "ضريبة المبيعات", Arabic digits (٩٫٥٧٠), and Levantine month names (تشرين الثاني).
 - **Checks the numbers.** If subtotal + tax does not equal the total, or the total or date is missing, the row is marked for a check.
 - **Lets you fix mistakes** right in the table before downloading.
@@ -16,6 +22,8 @@ Built for small shops and accounting offices that still type paper invoices into
 ## Try it
 
 **[Open the live app](https://invoice-reader-cewxyizopdaunqdfjro7hz.streamlit.app)**
+
+It runs on Streamlit's free hosting, which puts the app to sleep when nobody has used it for a while. If you see a "Zzzz" page, press the button to wake it and give it about a minute.
 
 Open the page and press **Try the samples** to see it work on four made-up invoices, two PDFs and two photos.
 
