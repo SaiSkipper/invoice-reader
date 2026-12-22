@@ -113,7 +113,8 @@ def main() -> None:
             "Total": st.column_config.NumberColumn(format="%.3f"),
             "Check": st.column_config.TextColumn(width="large"),
         },
-        key="table",
+        # Corrections belong to these files: other files start with a clean table.
+        key="table-" + hashlib.sha256("".join(row["File"] + text for row, text in results).encode()).hexdigest(),
     )
     st.download_button(
         "⬇️ Download Excel",

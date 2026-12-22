@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from .numbers import amounts_in, normalize
+from .numbers import amounts_in, may_be_thousands, normalize
 
 _FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ة": "ه", "ى": "ي"})
 
@@ -28,6 +28,8 @@ _LABEL_WORDS = (
     "الفرعي", "الاجمالي", "اجمالي", "المجموع", "الضريبه", "ضريبه", "المبيعات",
     "الفاتوره", "فاتوره", "الايصال", "ايصال", "التاريخ", "تاريخ", "المطلوب", "الصافي",
 )
+# Real words that are one letter away from a label: "الضريبي" in "الرقم الضريبي" (tax number).
+_NOT_SLIPS = {"الضريبي", "ضريبيه"}
 _ARABIC_WORD = re.compile(r"[\u0621-\u064A]{5,}")
 _NUMBER_WORD_SLIP = re.compile(r"(?<![\u0621-\u064A])ر[\u0621-\u064A]م(?=\s*(?:الفاتوره|الايصال|الوصل))")
 
@@ -40,7 +42,7 @@ def _repair(line: str) -> str:
     """Undo one-letter OCR slips in Arabic label words. ``line`` is already folded."""
     def fix(match: re.Match) -> str:
         word = match.group(0)
-        if word in _LABEL_WORDS:
+        if word in _LABEL_WORDS or word in _NOT_SLIPS:
             return word
         return next((label for label in _LABEL_WORDS if _one_swap(word, label)), word)
 
@@ -74,10 +76,24 @@ _TAX = _words("vat", "sales tax", "tax", "gst", "ضريبه المبيعات", "
 # "المبيعات" (sales) alone, when OCR has lost the word ضريبة in front of it. Only used when
 # the line has no total word, so "اجمالي المبيعات" (total sales) stays a total.
 _WEAK_TAX = _words("المبيعات")
+# "Tax No. 123456789" holds a registration number, and "Tax invoice 4417" an invoice number.
+_TAX_ID = re.compile(
+    r"\b(?:tax|vat|gst|sales tax)\s*(?:payer\s*)?(?:reg\w*\b\.?\s*)?"
+    r"(?:no\b|number\b|num\b|id\b|#|identification\b)"
+    r"|\b(?:tax|vat|gst)\s*reg\w*|\b(?:trn|tin)\b|\b(?:tax|vat|gst)\s*invoice\b"
+    r"|(?:ال)?رقم\s*(?:ال)?(?:ضريبي|تسجيل|وطني)|الضريبي|فاتوره\s*(?:ضريبيه|ضريبه)",
+    re.IGNORECASE,
+)
+_DISCOUNT = _words("discount", "you saved", "savings", "الخصم", "خصم", "حسم", "الحسم")
+_PAID = _words(
+    "paid", "cash", "change", "tendered", "deposit", "payment received", "المدفوع", "مدفوع", "الباقي", "نقدا",
+)
+# What is still open can be less than the invoice's total, when part of it is paid.
+_BALANCE = _words("balance due", "amount due", "balance", "المتبقي", "الرصيد")
 _NOT_MONEY = _words("qty", "quantity", "items", "item count", "عدد", "الكميه", "عدد الاصناف")
 
 _ARABIC_NUMBER_LABEL = r"رقم\s*الفاتوره|فاتوره\s*رقم|رقم\s*الايصال|ايصال\s*رقم|رقم\s*الوصل"
-_ID = r"([A-Za-z0-9][A-Za-z0-9\-/]*)"
+_ID = r"((?=[A-Za-z\-/]*\d)[A-Za-z0-9][A-Za-z0-9\-/]*)"  # holds a digit: "Invoice No Date" names no invoice
 _NUMBER_AFTER_LABEL = re.compile(
     r"(?:\b(?:invoice|receipt|bill|inv)\b\.?\s*(?:no\b\.?|number\b|num\b|#)"
     rf"|{_ARABIC_NUMBER_LABEL})\s*[:#.]?\s*{_ID}",
@@ -85,6 +101,17 @@ _NUMBER_AFTER_LABEL = re.compile(
 )
 # Right-to-left PDF text often puts the value first: "7781 :رقم الفاتورة"
 _NUMBER_BEFORE_LABEL = re.compile(rf"{_ID}\s*[:#.]?\s*(?:{_ARABIC_NUMBER_LABEL})")
+
+_NUMBER_LABEL_ALONE = re.compile(
+    r"(?:(?:tax\s*)?(?:invoice|receipt|bill|inv)\s*\.?\s*(?:no\.?|number|num\.?|#)"
+    rf"|{_ARABIC_NUMBER_LABEL})\s*[:#.]?",
+    re.IGNORECASE,
+)
+_ID_ALONE = re.compile(rf"#?\s*{_ID}")
+# "Invoice INV-2026-0001" without the word "number"
+_NUMBER_AFTER_TITLE = re.compile(
+    rf"(?:\b(?:invoice|receipt)\b|فاتوره(?:\s*ضريبيه)?|ايصال)\s*[:#]?\s*{_ID}(?!\S)", re.IGNORECASE
+)
 
 _MONTHS = {
     **{name: i for i, name in enumerate(
@@ -110,15 +137,24 @@ _DMY = re.compile(r"(?<!\d)(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4}|\d{2})(?!\d)")
 _DAY_MONTH = re.compile(rf"(?<!\d)(\d{{1,2}})\s+({_MONTH})\.?,?\s+(\d{{4}})(?!\d)", re.IGNORECASE)
 _MONTH_DAY = re.compile(rf"\b({_MONTH})\.?\s+(\d{{1,2}}),?\s+(\d{{4}})(?!\d)", re.IGNORECASE)
 _DATE_LABEL = _words("date", "dated", "تاريخ")
+_ISSUE_DATE_LABEL = _words("invoice date", "date of issue", "issue date", "issued", "date issued",
+                           "تاريخ الفاتوره", "تاريخ الاصدار")
+# Dates on an invoice that are not the invoice's own date
+_OTHER_DATE_LABEL = _words(
+    "due date", "payment due", "due on", "due by", "due", "pay by", "delivery date", "order date", "expiry date",
+    "valid until",
+    "تاريخ الاستحقاق", "الاستحقاق", "تستحق", "تاريخ التسليم", "تاريخ الطلب", "تاريخ الانتهاء",
+)
 
 _CURRENCIES = {
-    "JOD": re.compile(r"\bJOD\b|\bJD\b|د\.أ|دينار"),
-    "USD": re.compile(r"\bUSD\b|\$|دولار"),
-    "EUR": re.compile(r"\bEUR\b|€|يورو"),
-    "GBP": re.compile(r"\bGBP\b|£"),
-    "SAR": re.compile(r"\bSAR\b|ر\.س|ريال سعودي"),
-    "AED": re.compile(r"\bAED\b|د\.إ|درهم"),
-    "EGP": re.compile(r"\bEGP\b|ج\.م|جنيه"),
+    # A code can be glued to its amount ("JOD350.75"), so only letters around it rule it out.
+    "JOD": re.compile(r"(?<![A-Za-z])JO?D(?![A-Za-z])|د\.أ|دينار"),
+    "USD": re.compile(r"(?<![A-Za-z])USD(?![A-Za-z])|\$|دولار"),
+    "EUR": re.compile(r"(?<![A-Za-z])EUR(?![A-Za-z])|€|يورو"),
+    "GBP": re.compile(r"(?<![A-Za-z])GBP(?![A-Za-z])|£"),
+    "SAR": re.compile(r"(?<![A-Za-z])SAR(?![A-Za-z])|ر\.س|ريال سعودي"),
+    "AED": re.compile(r"(?<![A-Za-z])AED(?![A-Za-z])|د\.إ|درهم"),
+    "EGP": re.compile(r"(?<![A-Za-z])EGP(?![A-Za-z])|ج\.م|جنيه"),
 }
 _ANY_CURRENCY = re.compile("|".join(p.pattern for p in _CURRENCIES.values()))
 
@@ -136,6 +172,7 @@ class Invoice:
     subtotal: Decimal | None = None
     tax: Decimal | None = None
     total: Decimal | None = None
+    discount: Decimal | None = None
     currency: str = ""
     issues: list[str] = field(default_factory=list)
 
@@ -152,14 +189,23 @@ def extract(text: str) -> Invoice:
         date=_date(folded),
         currency=_currency("\n".join(lines)),
     )
-    invoice.subtotal, invoice.tax, invoice.total = _amounts(folded)
-    invoice.issues = _issues(invoice)
+    invoice.subtotal, invoice.discount, invoice.tax, invoice.total, doubts = _amounts(folded)
+    invoice.issues = _issues(invoice) + doubts
+    if invoice.date is None and (other := _any_date(folded)):
+        invoice.date = other
+        invoice.issues[invoice.issues.index("No date found")] = "Only a due or delivery date was found"
     return invoice
 
 
 def _kind(line: str) -> str | None:
-    if _NOT_MONEY.search(line):
+    if _NOT_MONEY.search(line) or _TAX_ID.search(line):
         return None
+    if _DISCOUNT.search(line) and not _SUBTOTAL.search(line):
+        return "discount"
+    if _BALANCE.search(line):
+        return "balance"
+    if _PAID.search(line):
+        return "paid" if _TOTAL.search(line) else None
     if _SUBTOTAL.search(line):
         return "subtotal"
     has_tax, has_total = bool(_TAX.search(line)), bool(_TOTAL.search(line))
@@ -178,29 +224,63 @@ def _only_an_amount(line: str) -> bool:
 
 
 def _amounts(lines: list[str]):
-    found: dict[str, list[tuple[bool, Decimal]]] = {"subtotal": [], "tax": [], "total": []}
+    """Subtotal, discount, tax and total, and doubts about how they were read."""
+    found: dict[str, list[tuple[bool, Decimal, str]]] = {
+        kind: [] for kind in ("subtotal", "discount", "tax", "total", "balance", "paid")
+    }
     for i, line in enumerate(lines):
         kind = _kind(line)
         if kind is None:
             continue
         values = amounts_in(line)
         if not values and i + 1 < len(lines) and _only_an_amount(lines[i + 1]):
-            values = amounts_in(lines[i + 1])
+            line = lines[i + 1]
+            values = amounts_in(line)
         if values:
-            found[kind].append((bool(_STRONG_TOTAL.search(line)), values[-1]))
+            found[kind].append((bool(_STRONG_TOTAL.search(lines[i])), values[-1], line))
 
-    subtotal = found["subtotal"][0][1] if found["subtotal"] else None
-    tax = found["tax"][0][1] if found["tax"] else None
-    totals = found["total"]
-    strong = [value for is_strong, value in totals if is_strong]
-    total = strong[-1] if strong else (totals[-1][1] if totals else None)
-    return subtotal, tax, total
+    def first(kind: str) -> Decimal | None:
+        return found[kind][0][1] if found[kind] else None
+
+    subtotal, discount, tax = first("subtotal"), first("discount"), first("tax")
+    discount = abs(discount) if discount is not None else None
+    # "Total paid" and "Balance due" only stand in when no line gives the total itself.
+    totals = found["total"] or found["balance"] or found["paid"]
+    strong = [entry for entry in totals if entry[0]]
+    chosen = (strong or totals or [None])[-1]
+    total = chosen[1] if chosen else None
+
+    if subtotal is not None and tax is not None:
+        # Of several totals or tax lines, the ones that add up are the right ones.
+        all_taxes = sum(value for _, value, _ in found["tax"])
+        for some_tax in (tax, all_taxes):
+            match = next((entry for entry in reversed(totals)
+                          if _adds_up(subtotal, discount, some_tax, entry[1])), None)
+            if match:
+                chosen, tax, total = match, some_tax, match[1]
+                break
+
+    used = [entry for entry in (*found["subtotal"][:1], *found["tax"][:1], chosen) if entry]
+    unsure = any(may_be_thousands(line) for _, _, line in used)
+    return subtotal, discount, tax, total, ["An amount may have its thousands cut off"] if unsure else []
+
+
+def _adds_up(subtotal: Decimal, discount: Decimal | None, tax: Decimal, total: Decimal) -> bool:
+    """The discount may already be taken off the subtotal, so it counts either way."""
+    return any(abs(subtotal - off + tax - total) <= Decimal("0.01") for off in {Decimal(0), discount or Decimal(0)})
 
 
 def _number(lines: list[str]) -> str:
     for line in lines:
         match = _NUMBER_AFTER_LABEL.search(line) or _NUMBER_BEFORE_LABEL.search(line)
         if match:
+            return match.group(1)
+    for line, below in zip(lines, lines[1:], strict=False):
+        if _NUMBER_LABEL_ALONE.fullmatch(line) and (match := _ID_ALONE.fullmatch(below)):
+            return match.group(1)
+    for line in lines:
+        match = _NUMBER_AFTER_TITLE.search(line)
+        if match and not _dates_in(match.group(1)):
             return match.group(1)
     return ""
 
@@ -236,12 +316,24 @@ def _month(name: str) -> int:
 
 
 def _date(lines: list[str]) -> datetime.date | None:
-    labelled = [line for line in lines if _DATE_LABEL.search(line)]
-    for line in labelled + lines:
-        dates = _dates_in(line)
-        if dates:
-            return dates[0]
-    return None
+    own, labelled, rest = [], [], []
+    for i, line in enumerate(lines):
+        other = _OTHER_DATE_LABEL.search(line)
+        issue = _ISSUE_DATE_LABEL.search(line)
+        if other and not issue:
+            # "Date: 05/12/2026  Due date: 05/01/2027": what stands before the due date still counts
+            line = line[:other.start()]
+            if not _DATE_LABEL.search(line):
+                continue
+        group = own if issue else labelled if _DATE_LABEL.search(line) else rest
+        if group is not rest and not _dates_in(line) and i + 1 < len(lines):
+            line = lines[i + 1] if not _DATE_LABEL.search(lines[i + 1]) else ""
+        group.append(line)
+    return _any_date(own + labelled + rest)
+
+
+def _any_date(lines: list[str]) -> datetime.date | None:
+    return next((dates[0] for line in lines if (dates := _dates_in(line))), None)
 
 
 def _currency(text: str) -> str:
@@ -256,7 +348,9 @@ def _vendor(lines: list[str], folded: list[str]) -> str:
         digits = sum(ch.isdigit() for ch in line)
         if letters < 2 or digits > letters:
             continue
-        if _NOT_VENDOR.search(folded_line) or _kind(folded_line):
+        if _NOT_VENDOR.search(folded_line) or _TAX_ID.search(folded_line):
+            continue
+        if _kind(folded_line) in ("subtotal", "tax", "total") or (_kind(folded_line) and digits):
             continue
         return line
     return ""
@@ -269,6 +363,6 @@ def _issues(invoice: Invoice) -> list[str]:
     if invoice.date is None:
         issues.append("No date found")
     if None not in (invoice.subtotal, invoice.tax, invoice.total):
-        if abs(invoice.subtotal + invoice.tax - invoice.total) > Decimal("0.01"):
+        if not _adds_up(invoice.subtotal, invoice.discount, invoice.tax, invoice.total):
             issues.append("Subtotal + tax does not add up to the total")
     return issues

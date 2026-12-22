@@ -15,7 +15,8 @@ Built for small shops and accounting offices that still type paper invoices into
 - **Reads PDFs directly.** Invoices made by accounting software carry their text, so no guessing is needed.
 - **Reads photos and scans with OCR** (Tesseract, Arabic + English), and copes with the usual one-letter OCR slips in Arabic labels (القرعي read for الفرعي).
 - **Understands both languages.** It knows labels like "Total", "VAT", "الإجمالي" and "ضريبة المبيعات", Arabic digits (٩٫٥٧٠), and Levantine month names (تشرين الثاني).
-- **Checks the numbers.** If subtotal + tax does not equal the total, or the total or date is missing, the row is marked for a check.
+- **Knows what is not the answer.** A tax registration number (الرقم الضريبي) is not the tax, a due date is not the invoice date, and "Total paid" or "Balance due" is not the total.
+- **Checks the numbers.** If subtotal - discount + tax does not equal the total, or the total or date is missing or unsure, the row is marked for a check.
 - **Lets you fix mistakes** right in the table before downloading.
 - **Keeps nothing.** Files are read in memory and never saved.
 
