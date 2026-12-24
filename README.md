@@ -8,7 +8,7 @@ Upload invoices or receipts, as PDFs or phone photos, in **Arabic or English**, 
 
 Built for small shops and accounting offices that still type paper invoices into Excel by hand.
 
-![Invoice Reader after reading its four sample invoices: two PDFs and two photos, in Arabic and English](docs/screenshot.png)
+![Invoice Reader after reading its four sample invoices: two PDFs and two photos, in Arabic and English, with their items below](docs/screenshot.png)
 
 ## What it does
 
