@@ -67,6 +67,19 @@ def parse_amount(token: str) -> Decimal | None:
         return None
 
 
+_CURRENCY = re.compile(
+    r"[$€£¥₪]|(?<!\w)د\.?\s?[أاإ]\.?(?!\w)|ر\.\s?س\.?|ج\.\s?م\.?|(?<!\w)(?:دينار|ريال|درهم|جنيه|دولار|يورو)(?!\w)"
+    r"|(?<![A-Za-z])(?:JOD|JD|USD|EUR|GBP|SAR|AED|EGP|QAR|KWD|BHD|OMR|ILS|TRY|INR|PKR)(?![A-Za-z])"
+)
+
+
+def without_currency(line: str) -> str:
+    """The line with its currencies and dates taken out, and spaced thousands joined."""
+    line = _GLUED_CURRENCY.sub(" ", _DATE_OR_TIME.sub(" ", normalize(line)))
+    line = _CURRENCY.sub(" ", line)
+    return _SPACED_DECIMAL_COMMA.sub(lambda match: match.group(0).replace(" ", ""), line)
+
+
 def amounts_in(line: str) -> list[Decimal]:
     """Every money amount on a line, leaving out percentages, dates and times."""
     line = _GLUED_CURRENCY.sub(" ", _DATE_OR_TIME.sub(" ", normalize(line)))

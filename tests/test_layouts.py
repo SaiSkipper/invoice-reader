@@ -54,6 +54,29 @@ LAYOUTS = [  # text, (subtotal, tax, total, date, number)
      (None, None, '20.00', '2026-12-05', '4417')),
     ('Shop A\nDue date 05/01/2027\nInvoice date\n05/12/2026\nTotal 20.00',
      (None, None, '20.00', '2026-12-05', '')),
+    # A row of headings over a row of values
+    ('Shop A\nInvoice No   Date   Due date\nINV-7   05/12/2026   05/01/2027\nSubtotal Tax Total\n100.00 16.00 116.00',
+     ('100.00', '16.00', '116.00', '2026-12-05', 'INV-7')),
+    ('Shop A\nInvoice Number Invoice Date Amount Due\n1042 05/12/2026 $1,160.00',
+     (None, None, '1160.00', '2026-12-05', '1042')),
+    ('Shop A\nDue date Invoice date Total\n05/01/2027 05/12/2026 116.00',
+     (None, None, '116.00', '2026-12-05', '')),
+    # Shipping
+    ('Shop A\nDate 05/12/2026\nSubtotal 10.00\nShipping 3.50\nTax 1.60\nTotal 15.10',
+     ('10.00', '1.60', '15.10', '2026-12-05', '')),
+    ('محل\nالتاريخ 05/12/2026\nالمجموع الفرعي 10.00\nرسوم التوصيل 2.00\nضريبة المبيعات 1.60\nالإجمالي 13.60',
+     ('10.00', '1.60', '13.60', '2026-12-05', '')),
+    ('Shop A\nDate 05/12/2026\nFree shipping on orders over 50.00\nTotal 20.00',
+     (None, None, '20.00', '2026-12-05', '')),
+    # German
+    ('Muster GmbH\nUSt-IdNr. DE123456789\nRechnungsnummer: RE-2026-118\nRechnungsdatum: 05.12.2026'
+     '\nLieferdatum: 01.12.2026\nZwischensumme 1.100,00 €\nzzgl. 19% MwSt. 209,00 €\nGesamtbetrag 1.309,00 €',
+     ('1100.00', '209.00', '1309.00', '2026-12-05', 'RE-2026-118')),
+    ('Muster AG\nRechnung Nr. 4711\nDatum: 5. Dezember 2026\nNettobetrag 100,00 EUR\nMwSt 19 % 19,00 EUR'
+     '\nGesamtbetrag inkl. MwSt 119,00 EUR',
+     ('100.00', '19.00', '119.00', '2026-12-05', '4711')),
+    ('Shop A\nNo. 7\nDate 05/12/2026\nTotal 20.00',
+     (None, None, '20.00', '2026-12-05', '7')),
 ]
 
 
@@ -80,3 +103,12 @@ def test_only_a_due_date():
 def test_vendor_names_that_look_like_labels():
     assert extract("Discount Store\nTotal 5.00").vendor == "Discount Store"
     assert extract("VAT Reg No: 99887766\nBlue Harbor\nTotal 5.00").vendor == "Blue Harbor"
+
+
+def test_shipping_has_its_own_value():
+    assert str(extract("Shop\nDate 05/12/2026\nSubtotal 10.00\nShipping 3.50\nTotal 13.50").shipping) == "3.50"
+
+
+def test_vendor_after_a_label_and_not_the_customer():
+    assert extract("From: Green Leaf Studio\nTo: Rami Store\nTotal 5.00").vendor == "Green Leaf Studio"
+    assert extract("To: Rami Store\nGreen Leaf Studio\nTotal 5.00").vendor == "Green Leaf Studio"

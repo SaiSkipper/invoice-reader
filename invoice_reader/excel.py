@@ -1,4 +1,4 @@
-"""Write the results as one Excel sheet."""
+"""Write the results as an Excel workbook: one row per invoice, and a second sheet with their items."""
 
 import datetime
 import io
@@ -11,42 +11,49 @@ from openpyxl.utils import get_column_letter
 
 from .numbers import normalize, parse_amount
 
-COLUMNS = ["File", "Vendor", "Invoice no.", "Date", "Subtotal", "Tax", "Total", "Currency", "Check", "Read by"]
-AMOUNTS = {"Subtotal", "Tax", "Total"}
-WIDTHS = {"File": 24, "Vendor": 30, "Invoice no.": 16, "Date": 12, "Check": 40}
+COLUMNS = ["File", "Vendor", "Invoice no.", "Date", "Subtotal", "Discount", "Shipping", "Tax", "Total", "Currency",
+           "Check", "Read by"]
+ITEM_COLUMNS = ["File", "Invoice no.", "Item", "Quantity", "Unit price", "Amount", "Check"]
+AMOUNTS = {"Subtotal", "Discount", "Shipping", "Tax", "Total", "Quantity", "Unit price", "Amount"}
+WIDTHS = {"File": 24, "Vendor": 30, "Invoice no.": 16, "Date": 12, "Check": 40, "Item": 40}
 
 
-def to_excel(rows: list[dict]) -> bytes:
+def to_excel(rows: list[dict], items: list[dict] | None = None) -> bytes:
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "Invoices"
-    sheet.append(COLUMNS)
+    _fill(sheet, COLUMNS, rows)
+    if items:
+        _fill(workbook.create_sheet("Items"), ITEM_COLUMNS, items)
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def _fill(sheet, columns: list[str], rows: list[dict]) -> None:
+    sheet.append(columns)
     for cell in sheet[1]:
         cell.font = Font(bold=True)
 
     check_fill = PatternFill("solid", fgColor="FFF2CC")
-    for row in rows:
-        values = [_value(name, row.get(name)) for name in COLUMNS]
-        sheet.append(values)
-        for name, cell in zip(COLUMNS, sheet[sheet.max_row], strict=True):
+    for number, row in enumerate(rows, start=2):
+        sheet.append([_value(name, row.get(name)) for name in columns])
+        cells = [sheet.cell(number, column) for column in range(1, len(columns) + 1)]
+        for name, cell in zip(columns, cells, strict=True):
             if isinstance(cell.value, str):
                 cell.data_type = "s"  # text from an invoice must never run as a formula
             if name in AMOUNTS:
-                cell.number_format = "#,##0.00#"
+                cell.number_format = "#,##0.###" if name == "Quantity" else "#,##0.00#"
             if name == "Date" and isinstance(cell.value, datetime.date):
                 cell.number_format = "yyyy-mm-dd"
         if row.get("Check"):
-            for cell in sheet[sheet.max_row]:
+            for cell in cells:
                 cell.fill = check_fill
 
-    for index, name in enumerate(COLUMNS, start=1):
+    for index, name in enumerate(columns, start=1):
         sheet.column_dimensions[get_column_letter(index)].width = WIDTHS.get(name, 11)
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions
-
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    return buffer.getvalue()
 
 
 def _empty(value) -> bool:

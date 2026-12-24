@@ -14,7 +14,7 @@ A free web page where someone uploads invoices or receipts (PDF or phone photos,
 
 ## Non-goals (v1)
 
-- Line items (each product on its own row).
+- Line items (each product on its own row). Added later in `invoice_reader/items.py`.
 - Accounts, storage, history.
 - Paid AI or any API key.
 
@@ -33,7 +33,7 @@ Picked with the owner: rule-based extraction (keywords and patterns in Arabic an
 - `invoice_reader/numbers.py`: digit and separator normalising, amount parsing.
 - `invoice_reader/fields.py`: `extract(text) -> Invoice`, the field rules.
 - `invoice_reader/reading.py`: `read_file(name, data) -> Reading`, PDF text or OCR, with size, page and pixel limits.
-- `invoice_reader/excel.py`: `to_excel(rows) -> bytes`.
+- `invoice_reader/excel.py`: `to_excel(rows, items) -> bytes`.
 - `app.py`: the Streamlit page.
 
 ## Limits (builder's calls)

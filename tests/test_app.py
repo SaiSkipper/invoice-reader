@@ -28,3 +28,7 @@ def test_samples_fill_the_table():
     assert arabic["Total"] == 9.57
     assert arabic["Date"] == datetime.date(2026, 1, 5)
     assert arabic["Currency"] == "JOD"
+
+    items = at.dataframe[1].value if len(at.dataframe) > 1 else at.get("arrow_data_frame")[1].value
+    paper = items[items["Item"] == "Printer paper A4"].to_dict("records")[0]
+    assert (paper["Quantity"], paper["Unit price"], paper["Amount"]) == (3, 4.5, 13.5)
